@@ -27,7 +27,7 @@ from .models import GalleryAlbum, GalleryPhoto
 logger = logging.getLogger('summit')
 
 EDITABLE_MODELS = {
-    'summit.sitesettings', 'summit.eventcontent', 'summit.aboutsectioncontent',
+    'summit.sitesettings', 'summit.edition', 'summit.aboutsectioncontent',
     'summit.contentblock', 'summit.highlight', 'summit.speaker', 'summit.sponsor',
     'summit.summitorganizer', 'summit.awardcategory', 'summit.tickettype',
     'summit.exhibitionpackage', 'summit.galleryalbum', 'summit.galleryphoto',

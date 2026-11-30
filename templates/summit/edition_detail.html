@@ -1,0 +1,188 @@
+{% extends 'summit/base.html' %}
+{% load static cms %}
+
+{% block title %}{{ edition.name }} - {{ site_settings.site_name }}{% endblock %}
+
+{% block content %}
+<section class="hero-section page-hero">
+    <div class="container hero-content">
+        <div class="row">
+            <div class="col-lg-9">
+                <a href="{% url 'editions' %}" class="text-white-50 text-decoration-none small"><i class="fas fa-arrow-left me-2"></i>All past editions</a>
+                <div class="mt-3 mb-2">
+                    {% if edition.is_current %}<span class="badge bg-success">Current edition (preview)</span>
+                    {% elif not edition.is_published %}<span class="badge bg-secondary">Draft: only staff can see this page</span>
+                    {% else %}<span class="badge bg-light text-dark">Past edition · {{ edition.year }}</span>{% endif %}
+                </div>
+                <h1 class="display-4 fw-bold mb-3">{% cms_field edition "title" %}</h1>
+                <p class="lead mb-3">{% cms_field edition "subtitle" %}</p>
+                <p class="mb-0 opacity-75">
+                    <i class="far fa-calendar me-2"></i>{{ edition.event_date|date:"F j, Y" }}
+                    <span class="mx-2">•</span><i class="fas fa-map-marker-alt me-2"></i>{% cms_field edition "venue" %}
+                </p>
+                <div class="cms-manage-row text-start">{% cms_manage "summit.edition" "Edit this edition" obj=edition %}</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="section-padding">
+    <div class="container">
+        <div class="row align-items-center g-5">
+            <div class="col-lg-7">
+                <h2 class="display-6 fw-bold text-dark mb-4">{% cms_field edition "about_title" %}</h2>
+                <div class="lead text-muted mb-4">{% cms_field edition "about_text" %}</div>
+                {% if edition.recap or request.user.is_staff %}
+                <div class="edition-recap">
+                    <h3 class="h5 fw-bold text-primary-custom"><i class="fas fa-flag-checkered me-2"></i>Recap</h3>
+                    <div class="text-muted">{% cms_field edition "recap" placeholder="Add a short recap of this edition: highlights, outcomes, thanks" %}</div>
+                </div>
+                {% endif %}
+            </div>
+            <div class="col-lg-5">
+                <div class="row g-3">
+                    <div class="col-6"><div class="edition-stat"><div class="n">{% cms_field edition "stat_1_number" %}</div><div class="l">{% cms_field edition "stat_1_label" %}</div></div></div>
+                    <div class="col-6"><div class="edition-stat"><div class="n">{% cms_field edition "stat_2_number" %}</div><div class="l">{% cms_field edition "stat_2_label" %}</div></div></div>
+                    <div class="col-6"><div class="edition-stat"><div class="n">{% cms_field edition "stat_3_number" %}</div><div class="l">{% cms_field edition "stat_3_label" %}</div></div></div>
+                    <div class="col-6"><div class="edition-stat"><div class="n">{% cms_field edition "stat_4_number" %}</div><div class="l">{% cms_field edition "stat_4_label" %}</div></div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+{% if speakers or request.user.is_staff %}
+<section class="section-padding bg-light">
+    <div class="container">
+        <div class="text-center mb-5">
+            <h2 class="text-primary-custom">Speakers</h2>
+            <p class="lead">The voices who shaped the {{ edition.name }}</p>
+        </div>
+        <div class="row">
+            {% for speaker in speakers %}
+            <div class="col-lg-3 col-md-4 col-sm-6 mb-4">
+                <div class="card speaker-card card-hover h-100">
+                    {% if speaker.photo %}
+                        <img src="{{ speaker.photo.url }}" class="card-img-top" alt="{{ speaker.name }}" loading="lazy" {% cms_image speaker "photo" %}>
+                    {% else %}
+                        <div class="card-img-top bg-primary-custom d-flex align-items-center justify-content-center" style="height: 260px;" {% cms_image speaker "photo" %}>
+                            <i class="fas fa-user fa-4x text-white"></i>
+                        </div>
+                    {% endif %}
+                    <div class="card-body">
+                        <h5 class="card-title">{% cms_field speaker "name" %}</h5>
+                        <p class="card-text text-muted mb-1">{% cms_field speaker "title" %}</p>
+                        {% if speaker.company %}<p class="card-text"><small class="text-primary-custom">{% cms_field speaker "company" %}</small></p>{% endif %}
+                    </div>
+                </div>
+            </div>
+            {% empty %}
+            <p class="text-center text-muted">No speakers have been added to this edition.</p>
+            {% endfor %}
+        </div>
+        <div class="cms-manage-row">{% cms_manage "summit.speaker" "Manage this edition's speakers" %}</div>
+    </div>
+</section>
+{% endif %}
+
+{% if topics %}
+<section class="section-padding">
+    <div class="container">
+        <div class="text-center mb-5"><h2 class="display-6 fw-bold text-dark">Topics & Sessions</h2></div>
+        <div class="row">
+            {% for topic in topics %}
+            <div class="col-lg-4 col-md-6 mb-4">
+                <div class="topic-card card border-0 shadow-sm h-100">
+                    <div class="card-body p-4">
+                        <div class="topic-icon mb-3"><i class="fas {{ topic.icon }} fa-2x text-primary-custom"></i></div>
+                        <h5 class="card-title fw-bold">{% cms_field topic "title" %}</h5>
+                        <p class="card-text text-muted">{% cms_field topic "description" %}</p>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% endif %}
+
+{% if categories %}
+<section class="section-padding bg-light">
+    <div class="container">
+        <div class="text-center mb-5"><h2 class="text-primary-custom">Award Categories</h2></div>
+        <div class="row">
+            {% for category in categories %}
+            <div class="col-lg-4 col-md-6 mb-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body p-4">
+                        <h5 class="card-title fw-bold"><i class="fas fa-award text-warning me-2"></i>{% cms_field category "name" %}</h5>
+                        <p class="card-text text-muted">{% cms_field category "description" %}</p>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% endif %}
+
+{% if sponsors %}
+<section class="section-padding">
+    <div class="container">
+        <div class="text-center mb-5"><h2 class="display-6 fw-bold text-dark">Partners</h2></div>
+        <div class="row justify-content-center align-items-center g-4">
+            {% for sponsor in sponsors %}
+            <div class="col-lg-2 col-md-3 col-4 text-center">
+                {% if sponsor.website %}<a href="{{ sponsor.website }}" target="_blank" rel="noopener">{% endif %}
+                {% if sponsor.logo %}<img src="{{ sponsor.logo.url }}" alt="{{ sponsor.name }}" class="img-fluid edition-sponsor" loading="lazy">{% else %}{{ sponsor.name }}{% endif %}
+                {% if sponsor.website %}</a>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% endif %}
+
+{% if albums %}
+<section class="section-padding bg-light">
+    <div class="container">
+        <div class="text-center mb-5"><h2 class="text-primary-custom">Photos</h2></div>
+        <div class="row g-4">
+            {% for album in albums %}
+            <div class="col-lg-4 col-md-6">
+                <a href="{{ album.get_absolute_url }}" class="album-card">
+                    <div class="album-cover">
+                        {% if album.cover %}<img src="{{ album.cover }}" alt="{{ album.title }}" loading="lazy">
+                        {% else %}<div class="album-cover-empty"><i class="fas fa-images"></i></div>{% endif %}
+                        <span class="album-count"><i class="fas fa-camera me-1"></i>{{ album.photo_count }}</span>
+                    </div>
+                    <div class="album-body"><h3 class="album-title">{{ album.title }}</h3></div>
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% endif %}
+
+<section class="section-padding">
+    <div class="container text-center">
+        {% if other_editions %}
+        <h2 class="h4 mb-4">Other editions</h2>
+        <div class="d-flex flex-wrap justify-content-center gap-2 mb-4">
+            {% for ed in other_editions %}<a href="{{ ed.get_absolute_url }}" class="btn btn-outline-primary">{{ ed.name }}</a>{% endfor %}
+        </div>
+        {% endif %}
+        <a href="{% url 'home' %}" class="btn btn-primary btn-lg"><i class="fas fa-calendar-check me-2"></i>Join us at the next summit</a>
+    </div>
+</section>
+
+<style>
+.edition-stat { background: #fff; border-radius: 12px; padding: 1.25rem; text-align: center; box-shadow: 0 4px 14px rgba(0,0,0,.07); }
+.edition-stat .n { font-size: 2rem; font-weight: 800; color: var(--primary-color, #008751); line-height: 1.1; }
+.edition-stat .l { color: #6c757d; font-size: .9rem; }
+.edition-recap { border-left: 4px solid var(--primary-color, #008751); padding: .5rem 0 .5rem 1.25rem; }
+.edition-sponsor { max-height: 80px; object-fit: contain; filter: grayscale(30%); transition: filter .2s; }
+.edition-sponsor:hover { filter: none; }
+</style>
+{% endblock %}

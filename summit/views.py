@@ -8,9 +8,9 @@ from django.template.loader import render_to_string
 
 from .forms import ConferenceRegistrationForm, NominationForm
 from .models import (
-    AboutSectionContent, AwardCategory, ConferenceRegistration, EventContent,
+    AboutSectionContent, ConferenceRegistration, Edition,
     ExhibitionPackage, GalleryAlbum, GalleryPhoto, Highlight, SiteSettings,
-    Speaker, Sponsor, SponsorshipLevel, SummitOrganizer, TicketType,
+    SponsorshipLevel, SummitOrganizer,
 )
 
 logger = logging.getLogger('summit')
@@ -20,18 +20,25 @@ def _client_ip(request):
     return request.META.get('REMOTE_ADDR')
 
 
+def _highlights(edition):
+    """Active feature cards for an edition, plus the ones shared by every edition."""
+    return Highlight.objects.filter(Q(edition=edition) | Q(edition__isnull=True), is_active=True)
+
+
 def home(request):
-    highlights = Highlight.objects.filter(is_active=True)
+    edition = Edition.get_current()
+    highlights = _highlights(edition)
     public_photos = GalleryPhoto.objects.filter(album__is_published=True)
     gallery_photos = list(public_photos.select_related('album')
                           .order_by('-album__year', 'album__order', 'order', 'id')[:7])
     context = {
-        'event_content': EventContent.get_solo(),
+        'event_content': edition,
+        'edition': edition,
         'about_section_content': AboutSectionContent.get_solo(),
         'topics': [h for h in highlights if h.section == 'topics'],
         'why_attend': [h for h in highlights if h.section == 'why_attend'],
-        'featured_speakers': Speaker.objects.all(),
-        'sponsors': Sponsor.objects.filter(is_active=True).select_related('level'),
+        'featured_speakers': edition.speakers.all(),
+        'sponsors': edition.sponsors.filter(is_active=True).select_related('level'),
         'summit_organizers': SummitOrganizer.objects.filter(is_active=True),
         'gallery_photos': gallery_photos,
         'gallery_total': public_photos.count() if gallery_photos else 0,
@@ -40,7 +47,8 @@ def home(request):
 
 
 def speakers(request):
-    return render(request, 'summit/speakers.html', {'speakers': Speaker.objects.all()})
+    edition = Edition.get_current()
+    return render(request, 'summit/speakers.html', {'speakers': edition.speakers.all(), 'edition': edition})
 
 
 def sponsorship(request):
@@ -53,7 +61,7 @@ def sponsorship(request):
 
 
 def nominations(request):
-    categories = AwardCategory.objects.filter(is_active=True)
+    categories = Edition.get_current().award_categories.filter(is_active=True)
     if request.method == 'POST':
         form = NominationForm(request.POST, request.FILES)
         if form.is_valid():
@@ -102,12 +110,49 @@ def gallery_album(request, slug):
                   {'album': album, 'photos': photos, 'other_albums': others})
 
 
+# ----------------------------------------------------------------- editions
+
+def _visible_editions(request):
+    editions = Edition.objects.all()
+    if not request.user.is_staff:
+        editions = editions.filter(is_published=True)
+    return editions
+
+
+def editions(request):
+    past = (_visible_editions(request).filter(is_current=False)
+            .annotate(speaker_count=Count('speakers', distinct=True),
+                      category_count=Count('award_categories', distinct=True)))
+    return render(request, 'summit/editions.html', {'editions': past, 'current': Edition.get_current()})
+
+
+def edition_detail(request, slug):
+    edition = get_object_or_404(_visible_editions(request), slug=slug)
+    if edition.is_current and not request.GET.get('preview'):
+        return redirect('home')
+    highlights = _highlights(edition)
+    albums = edition.albums.annotate(photo_count=Count('photos')).filter(photo_count__gt=0)
+    if not request.user.is_staff:
+        albums = albums.filter(is_published=True)
+    context = {
+        'edition': edition,
+        'event_content': edition,
+        'speakers': edition.speakers.all(),
+        'sponsors': edition.sponsors.filter(is_active=True).select_related('level'),
+        'categories': edition.award_categories.filter(is_active=True),
+        'topics': [h for h in highlights if h.section == 'topics'],
+        'albums': albums,
+        'other_editions': _visible_editions(request).filter(is_current=False).exclude(pk=edition.pk)[:6],
+    }
+    return render(request, 'summit/edition_detail.html', context)
+
+
 # ------------------------------------------------------------- registration
 
 def _send_registration_emails(request, registration):
     site = SiteSettings.get_solo()
     ctx = {'registration': registration, 'site_settings': site,
-           'event_content': EventContent.get_solo(),
+           'event_content': registration.edition or Edition.get_current(),
            'site_url': request.build_absolute_uri('/')}
     if site.send_confirmation_emails:
         try:
@@ -133,7 +178,8 @@ def _send_registration_emails(request, registration):
 
 def registration(request):
     site = SiteSettings.get_solo()
-    tickets = TicketType.objects.filter(is_active=True)
+    edition = Edition.get_current()
+    tickets = edition.ticket_types.filter(is_active=True)
     has_tickets = any(not t.is_sold_out for t in tickets)
 
     if not site.registration_open or not has_tickets:
@@ -141,7 +187,7 @@ def registration(request):
                       {'closed': True, 'sold_out': site.registration_open and not has_tickets})
 
     if request.method == 'POST':
-        form = ConferenceRegistrationForm(request.POST)
+        form = ConferenceRegistrationForm(request.POST, edition=edition)
         if form.is_valid():
             reg = form.save()
             logger.info('New registration %s: %s (%s) - %s', reg.reference, reg.full_name, reg.email, reg.ticket)
@@ -150,15 +196,15 @@ def registration(request):
             return redirect('registration_success')
         logger.warning('Invalid registration form from %s: %s', _client_ip(request), form.errors.as_json())
     else:
-        form = ConferenceRegistrationForm()
+        form = ConferenceRegistrationForm(edition=edition)
     return render(request, 'summit/registration.html',
-                  {'form': form, 'tickets': tickets, 'event_content': EventContent.get_solo()})
+                  {'form': form, 'tickets': tickets, 'event_content': edition})
 
 
 def registration_success(request):
     reg = None
     reg_id = request.session.get('registration_id')
     if reg_id:
-        reg = ConferenceRegistration.objects.select_related('ticket').filter(pk=reg_id).first()
+        reg = ConferenceRegistration.objects.select_related('ticket__edition').filter(pk=reg_id).first()
     return render(request, 'summit/registration_success.html',
-                  {'registration': reg, 'event_content': EventContent.get_solo()})
+                  {'registration': reg, 'event_content': (reg and reg.edition) or Edition.get_current()})

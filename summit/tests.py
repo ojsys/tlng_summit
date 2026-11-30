@@ -11,7 +11,7 @@ from django.urls import reverse
 from PIL import Image
 
 from .models import (
-    ConferenceRegistration, ContentBlock, EventContent, GalleryAlbum,
+    ConferenceRegistration, ContentBlock, Edition, GalleryAlbum,
     GalleryPhoto, Highlight, Nomination, SiteSettings, TicketType,
 )
 
@@ -71,7 +71,7 @@ class PublicPagesTest(BaseTest):
 
 class LiveEditingTest(BaseTest):
     def setUp(self):
-        self.event = EventContent.get_solo()
+        self.event = Edition.get_current()
 
     def post(self, **data):
         return self.client.post(reverse('cms_update'), data)
@@ -80,11 +80,11 @@ class LiveEditingTest(BaseTest):
         self.make_staff()
         response = self.client.get(reverse('home'))
         self.assertContains(response, 'id="cms-toolbar"')
-        self.assertContains(response, 'data-cms-model="summit.eventcontent"')
+        self.assertContains(response, 'data-cms-model="summit.edition"')
 
     def test_update_text_field(self):
         self.make_staff()
-        r = self.post(model='summit.eventcontent', pk=self.event.pk, field='title', value='  New Title\n ')
+        r = self.post(model='summit.edition', pk=self.event.pk, field='title', value='  New Title\n ')
         self.assertEqual(r.status_code, 200, r.content)
         self.event.refresh_from_db()
         self.assertEqual(self.event.title, 'New Title')
@@ -99,24 +99,24 @@ class LiveEditingTest(BaseTest):
 
     def test_max_length_enforced(self):
         self.make_staff()
-        r = self.post(model='summit.eventcontent', pk=self.event.pk, field='stat_1_number', value='x' * 50)
+        r = self.post(model='summit.edition', pk=self.event.pk, field='stat_1_number', value='x' * 50)
         self.assertEqual(r.status_code, 400)
 
     def test_anonymous_rejected(self):
-        r = self.post(model='summit.eventcontent', pk=self.event.pk, field='title', value='Hacked')
+        r = self.post(model='summit.edition', pk=self.event.pk, field='title', value='Hacked')
         self.assertEqual(r.status_code, 302)  # redirected to admin login
         self.event.refresh_from_db()
         self.assertNotEqual(self.event.title, 'Hacked')
 
     def test_staff_without_permission_rejected(self):
         self.make_staff(superuser=False)
-        r = self.post(model='summit.eventcontent', pk=self.event.pk, field='title', value='Hacked')
+        r = self.post(model='summit.edition', pk=self.event.pk, field='title', value='Hacked')
         self.assertEqual(r.status_code, 403)
 
     def test_staff_with_permission_allowed(self):
         user = self.make_staff(superuser=False)
-        user.user_permissions.add(Permission.objects.get(codename='change_eventcontent'))
-        r = self.post(model='summit.eventcontent', pk=self.event.pk, field='title', value='OK')
+        user.user_permissions.add(Permission.objects.get(codename='change_edition'))
+        r = self.post(model='summit.edition', pk=self.event.pk, field='title', value='OK')
         self.assertEqual(r.status_code, 200)
 
     def test_submissions_and_users_not_editable(self):
@@ -347,7 +347,7 @@ class AdminTest(BaseTest):
     def test_dashboard_and_changelists_load(self):
         self.make_staff()
         self.assertContains(self.client.get(reverse('admin:index')), 'Edit the website live')
-        for model in ['sitesettings', 'eventcontent', 'contentblock', 'highlight', 'galleryalbum',
+        for model in ['sitesettings', 'edition', 'contentblock', 'highlight', 'galleryalbum',
                       'galleryphoto', 'tickettype', 'conferenceregistration', 'nomination', 'speaker',
                       'sponsor', 'awardcategory', 'summitorganizer', 'aboutsectioncontent']:
             with self.subTest(model=model):
@@ -358,3 +358,153 @@ class AdminTest(BaseTest):
         self.make_staff()
         r = self.client.get(reverse('admin:summit_sitesettings_changelist'))
         self.assertRedirects(r, reverse('admin:summit_sitesettings_change', args=[SiteSettings.get_solo().pk]))
+
+
+class EditionTest(BaseTest):
+    def setUp(self):
+        from .models import AwardCategory, Speaker
+        self.old = Edition.get_current()
+        self.old.name, self.old.year = '2025 Edition', 2025
+        self.old.save()
+        self.old_speaker = Speaker.objects.create(name='Old Speaker', title='CEO', bio='b')
+        self.old_category = AwardCategory.objects.create(name='Old Award', description='d', criteria='c')
+
+    def start_new(self):
+        from .admin import duplicate_edition
+        new = duplicate_edition(self.old)
+        new.is_current = True
+        new.save()
+        self.old.refresh_from_db()
+        return new
+
+    def test_new_rows_default_to_current_edition(self):
+        self.assertEqual(self.old_speaker.edition, self.old)
+
+    def test_only_one_current_edition(self):
+        new = self.start_new()
+        self.assertTrue(new.is_current)
+        self.assertFalse(self.old.is_current)
+        self.assertEqual(Edition.get_current(), new)
+        self.assertEqual(Edition.objects.filter(is_current=True).count(), 1)
+
+    def test_duplicate_copies_setup_but_not_speakers(self):
+        from .admin import duplicate_edition
+        new = duplicate_edition(self.old)
+        self.assertEqual(new.year, 2026)
+        self.assertEqual(new.name, '2026 Edition')
+        self.assertFalse(new.is_current)
+        self.assertFalse(new.is_published)
+        self.assertEqual(new.title, self.old.title)
+        self.assertEqual(list(new.award_categories.values_list('name', flat=True)), ['Old Award'])
+        self.assertEqual(new.ticket_types.count(), self.old.ticket_types.count())
+        self.assertFalse(new.speakers.exists())
+        # the original edition keeps its own rows
+        self.assertEqual(self.old.award_categories.count(), 1)
+        self.assertEqual(self.old.speakers.count(), 1)
+
+    def test_public_pages_show_current_edition_only(self):
+        from .models import Speaker
+        new = self.start_new()
+        Speaker.objects.create(name='New Speaker', title='CTO', bio='b')
+        for name in ['home', 'speakers']:
+            r = self.client.get(reverse(name))
+            self.assertContains(r, 'New Speaker')
+            self.assertNotContains(r, 'Old Speaker')
+        form = self.client.get(reverse('nominations')).context['form']
+        offered = list(form.fields['category'].queryset)
+        self.assertEqual(offered, [new.award_categories.get()])  # the copy, not the 2025 category
+        self.assertNotIn(self.old_category, offered)
+
+    def test_archive_lists_past_editions(self):
+        self.start_new()
+        r = self.client.get(reverse('home'))
+        self.assertContains(r, reverse('editions'))
+        r = self.client.get(reverse('editions'))
+        self.assertContains(r, '2025 Edition')
+        r = self.client.get(self.old.get_absolute_url())
+        self.assertContains(r, 'Old Speaker')
+        self.assertContains(r, 'Old Award')
+
+    def test_no_archive_link_without_past_editions(self):
+        self.assertNotContains(self.client.get(reverse('home')), reverse('editions'))
+
+    def test_current_edition_archive_redirects_home(self):
+        self.assertRedirects(self.client.get(self.old.get_absolute_url()), reverse('home'))
+
+    def test_draft_edition_hidden_from_public_but_previewable_by_staff(self):
+        from .admin import duplicate_edition
+        draft = duplicate_edition(self.old)
+        self.assertEqual(self.client.get(draft.get_absolute_url()).status_code, 404)
+        self.assertNotContains(self.client.get(reverse('editions')), draft.name)
+        self.make_staff()
+        self.assertContains(self.client.get(draft.get_absolute_url()), 'Draft')
+
+    def test_same_email_can_register_for_a_new_edition(self):
+        def register(edition):
+            ticket = edition.ticket_types.get(code='regular')
+            return self.client.post(reverse('registration'), {
+                'first_name': 'Ada', 'last_name': 'Obi', 'email': 'ada@example.com',
+                'phone': '1', 'attendee_type': 'individual', 'ticket': ticket.pk})
+        self.assertRedirects(register(self.old), reverse('registration_success'))
+        new = self.start_new()
+        self.assertRedirects(register(new), reverse('registration_success'))
+        reg = ConferenceRegistration.objects.get(ticket__edition=new)
+        self.assertTrue(reg.reference.startswith(f'TLNG-{new.year}-'))
+
+    def test_old_edition_ticket_rejected(self):
+        old_ticket = self.old.ticket_types.get(code='regular')
+        self.start_new()
+        r = self.client.post(reverse('registration'), {
+            'first_name': 'Ada', 'last_name': 'Obi', 'email': 'ada@example.com',
+            'phone': '1', 'attendee_type': 'individual', 'ticket': old_ticket.pk})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(ConferenceRegistration.objects.exists())
+
+    def test_admin_lists_default_to_current_edition(self):
+        from .models import Speaker
+        self.start_new()
+        Speaker.objects.create(name='New Speaker', title='CTO', bio='b')
+        self.make_staff()
+        url = reverse('admin:summit_speaker_changelist')
+        r = self.client.get(url)
+        self.assertContains(r, 'New Speaker')
+        self.assertNotContains(r, 'Old Speaker')
+        self.assertContains(self.client.get(url + '?edition=all'), 'Old Speaker')
+        self.assertContains(self.client.get(url + f'?edition={self.old.pk}'), 'Old Speaker')
+
+    def test_admin_copy_speaker_to_current_edition(self):
+        new = self.start_new()
+        self.make_staff()
+        r = self.client.post(reverse('admin:summit_speaker_changelist') + '?edition=all', {
+            'action': 'copy_to_current_edition', '_selected_action': [self.old_speaker.pk]})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(new.speakers.get().name, 'Old Speaker')
+        self.assertEqual(self.old.speakers.count(), 1)
+
+    def test_admin_actions_start_and_switch_edition(self):
+        self.make_staff()
+        url = reverse('admin:summit_edition_changelist')
+        r = self.client.post(url, {'action': 'start_new_edition', '_selected_action': [self.old.pk]})
+        new = Edition.objects.get(year=2026)
+        self.assertRedirects(r, reverse('admin:summit_edition_change', args=[new.pk]))
+        self.assertEqual(self.client.get(r.url).status_code, 200)
+        self.client.post(url, {'action': 'make_current', '_selected_action': [new.pk]})
+        self.assertEqual(Edition.get_current(), new)
+        self.assertTrue(Edition.objects.get(pk=new.pk).is_published)
+
+    def test_current_edition_cannot_be_deleted(self):
+        self.make_staff()
+        r = self.client.get(reverse('admin:summit_edition_delete', args=[self.old.pk]))
+        self.assertEqual(r.status_code, 403)
+
+    def test_unticking_current_in_admin_keeps_it_current(self):
+        from .admin import duplicate_edition
+        duplicate_edition(self.old)  # a draft that must not go live by accident
+        self.make_staff()
+        url = reverse('admin:summit_edition_change', args=[self.old.pk])
+        data = {k: v for k, v in self.client.get(url).context['adminform'].form.initial.items()
+                if v is not None and k != 'is_current'}
+        data['event_date_0'], data['event_date_1'] = self.old.event_date.strftime('%Y-%m-%d'), '10:00:00'
+        r = self.client.post(url, data)
+        self.assertEqual(r.status_code, 302, getattr(r.context, 'get', lambda k: None)('errors'))
+        self.assertEqual(Edition.get_current(), self.old)

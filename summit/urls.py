@@ -12,6 +12,8 @@ urlpatterns = [
     path('registration-success/', views.registration_success, name='registration_success'),
     path('gallery/', views.gallery, name='gallery'),
     path('gallery/<slug:slug>/', views.gallery_album, name='gallery_album'),
+    path('editions/', views.editions, name='editions'),
+    path('editions/<slug:slug>/', views.edition_detail, name='edition_detail'),
 
     # Live editing endpoints (staff only)
     path('cms/update/', cms.update_field, name='cms_update'),

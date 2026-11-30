@@ -6,14 +6,14 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'tlng_summit_project.settings')
 django.setup()
 
 from summit.models import (
-    EventContent, Speaker, SponsorshipLevel, Sponsor,
+    Edition, Speaker, SponsorshipLevel, Sponsor,
     AwardCategory, ExhibitionPackage
 )
 
 def create_sample_data():
     # Create Event Content
     event_date = datetime.now() + timedelta(days=90)
-    event_content, created = EventContent.objects.get_or_create(
+    event_content, created = Edition.objects.get_or_create(
         title="Nigeria Transport and Logistics Summit and Awards 2024",
         defaults={
             'description': 'Join Nigeria\'s premier transport and logistics industry event, bringing together leaders, innovators, and decision-makers to shape the future of the sector.',
@@ -252,7 +252,7 @@ Kelechi's innovations have been recognized internationally, and he was named in 
 
     print("Sample data created successfully!")
     print(f"Created/Updated:")
-    print(f"- Event Content: {EventContent.objects.count()}")
+    print(f"- Event Content: {Edition.objects.count()}")
     print(f"- Award Categories: {AwardCategory.objects.count()}")
     print(f"- Sponsorship Levels: {SponsorshipLevel.objects.count()}")
     print(f"- Exhibition Packages: {ExhibitionPackage.objects.count()}")
