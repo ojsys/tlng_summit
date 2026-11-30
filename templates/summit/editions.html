@@ -1,0 +1,58 @@
+{% extends 'summit/base.html' %}
+{% load static cms %}
+
+{% block title %}Past Editions - {{ site_settings.site_name }}{% endblock %}
+
+{% block content %}
+<section class="hero-section page-hero">
+    <div class="container hero-content">
+        <div class="row">
+            <div class="col-lg-8">
+                <h1 class="display-4 fw-bold mb-3">{% cms_block "editions.hero.title" "Past Editions" %}</h1>
+                <p class="lead mb-0">{% cms_block "editions.hero.text" "Look back at the speakers, partners and award categories from every edition of the summit." multiline=True %}</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="section-padding">
+    <div class="container">
+        <div class="cms-manage-row mb-3">{% cms_manage "summit.edition" "Manage editions" %}</div>
+        {% if editions %}
+        <div class="row g-4">
+            {% for ed in editions %}
+            <div class="col-lg-4 col-md-6">
+                <a href="{{ ed.get_absolute_url }}" class="edition-card card border-0 shadow-sm h-100 text-decoration-none">
+                    <div class="card-body p-4">
+                        <div class="edition-year">{{ ed.year }}</div>
+                        <h3 class="h5 fw-bold text-dark mb-2">{{ ed.name }}{% if not ed.is_published %} <span class="badge bg-secondary">Draft</span>{% endif %}</h3>
+                        <p class="text-muted mb-3">{{ ed.title }}</p>
+                        <p class="small text-muted mb-3">
+                            <i class="far fa-calendar me-2"></i>{{ ed.event_date|date:"F j, Y" }}<br>
+                            <i class="fas fa-map-marker-alt me-2"></i>{{ ed.venue }}
+                        </p>
+                        <p class="small mb-0 text-primary-custom fw-bold">
+                            {{ ed.speaker_count }} speaker{{ ed.speaker_count|pluralize }}{% if ed.category_count %} · {{ ed.category_count }} award categor{{ ed.category_count|pluralize:"y,ies" }}{% endif %}
+                            <i class="fas fa-arrow-right ms-1"></i>
+                        </p>
+                    </div>
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="lead text-muted text-center">There are no past editions yet.</p>
+        {% endif %}
+
+        <div class="text-center mt-5">
+            <a href="{% url 'home' %}" class="btn btn-primary btn-lg"><i class="fas fa-calendar-check me-2"></i>See the {{ current.name }}</a>
+        </div>
+    </div>
+</section>
+
+<style>
+.edition-card { transition: transform .2s, box-shadow .2s; border-top: 4px solid var(--primary-color, #008751) !important; }
+.edition-card:hover { transform: translateY(-4px); box-shadow: 0 12px 28px rgba(0,0,0,.12) !important; }
+.edition-year { font-size: 2.5rem; font-weight: 800; line-height: 1; color: var(--primary-color, #008751); margin-bottom: .5rem; }
+</style>
+{% endblock %}

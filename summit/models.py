@@ -110,7 +110,19 @@ class SiteSettings(SingletonModel):
         return self._email(self.registration_notify_email)
 
 
-class EventContent(SingletonModel):
+class Edition(models.Model):
+    """One edition of the summit (e.g. the 2025 summit) with its own details.
+
+    Exactly one edition is *current*: it drives the home page, speakers,
+    registration and nominations. Other published editions form the public
+    archive, so nothing has to be deleted when a new summit is planned.
+    """
+    name = models.CharField(max_length=100, default='New Edition', help_text="Short label, e.g. '2026 Edition'. Used in the admin and the archive.")
+    year = models.PositiveSmallIntegerField(default=current_year)
+    slug = models.SlugField(max_length=120, unique=True, blank=True, help_text="Used in the archive web address. Filled in automatically.")
+    is_current = models.BooleanField(default=False, help_text="The current edition is the one shown on the home page and used for registration and nominations. Only one edition can be current.")
+    is_published = models.BooleanField(default=True, help_text="Untick to keep a draft edition off the public archive while you prepare it. Staff can still preview it.")
+    recap = models.TextField(blank=True, help_text="Optional summary shown on this edition's archive page once it is over (highlights, outcomes, thanks).")
     title = models.CharField(max_length=200, default="Nigeria Transport and Logistics Summit and Awards")
     subtitle = models.TextField(default="Join industry leaders, innovators, and stakeholders as we shape the future of Nigeria's transport and logistics sector.", help_text="Hero section subtitle/description")
     event_date = models.DateTimeField(default=timezone.now)
@@ -141,14 +153,71 @@ class EventContent(SingletonModel):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        verbose_name = "Event Content"
-        verbose_name_plural = "Event Content"
+        ordering = ['-year', '-event_date', '-id']
+        verbose_name = "Edition"
+        verbose_name_plural = "Editions"
 
     def __str__(self):
-        return self.title
+        return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base = slugify(self.name)[:100] or 'edition'
+            slug, n = base, 2
+            while Edition.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                slug = f'{base}-{n}'
+                n += 1
+            self.slug = slug
+        if self.is_current:
+            self.is_published = True
+        super().save(*args, **kwargs)
+        if self.is_current:
+            Edition.objects.filter(is_current=True).exclude(pk=self.pk).update(is_current=False)
+
+    def get_absolute_url(self):
+        return reverse('edition_detail', args=[self.slug])
+
+    @classmethod
+    def get_current(cls):
+        """The live edition: the one marked current, else the latest, else a new one."""
+        edition = (cls.objects.filter(is_current=True).first()
+                   or cls.objects.filter(is_published=True).first() or cls.objects.first())
+        if edition is None:
+            year = current_year()
+            edition = cls.objects.create(name=f'{year} Edition', year=year, is_current=True)
+        elif not edition.is_current:
+            edition.is_current = True
+            edition.save()
+        return edition
+
+    @classmethod
+    def past(cls):
+        return cls.objects.filter(is_published=True, is_current=False)
+
+    @property
+    def is_past(self):
+        return not self.is_current
 
 
-class Speaker(models.Model):
+class EditionScoped(models.Model):
+    """Rows that belong to one edition. New rows default to the current edition."""
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self.edition_id:
+            self.edition = Edition.get_current()
+        super().save(*args, **kwargs)
+
+
+def edition_fk(related_name):
+    return models.ForeignKey(Edition, on_delete=models.CASCADE, related_name=related_name,
+                             help_text="The summit edition this belongs to")
+
+
+class Speaker(EditionScoped):
+    edition = edition_fk('speakers')
     name = models.CharField(max_length=200)
     title = models.CharField(max_length=300)
     company = models.CharField(max_length=200, blank=True)
@@ -189,7 +258,8 @@ class SponsorshipLevel(models.Model):
         return f"{self.get_name_display()} - ${self.price}"
 
 
-class Sponsor(models.Model):
+class Sponsor(EditionScoped):
+    edition = edition_fk('sponsors')
     name = models.CharField(max_length=200)
     level = models.ForeignKey(SponsorshipLevel, on_delete=models.CASCADE)
     logo = models.ImageField(upload_to='sponsors/')
@@ -205,7 +275,8 @@ class Sponsor(models.Model):
         return f"{self.name} ({self.level.get_name_display()})"
 
 
-class AwardCategory(models.Model):
+class AwardCategory(EditionScoped):
+    edition = edition_fk('award_categories')
     name = models.CharField(max_length=200)
     description = models.TextField()
     criteria = models.TextField(help_text="Judging criteria")
@@ -313,17 +384,22 @@ class ConferenceRegistration(models.Model):
     def full_name(self):
         return f"{self.first_name} {self.last_name}".strip()
 
+    @property
+    def edition(self):
+        return self.ticket.edition if self.ticket_id else None
+
     @staticmethod
-    def generate_reference():
+    def generate_reference(year=None):
         alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
         while True:
-            code = 'TLNG-{}-{}'.format(timezone.now().year, ''.join(secrets.choice(alphabet) for _ in range(6)))
+            code = 'TLNG-{}-{}'.format(year or timezone.now().year, ''.join(secrets.choice(alphabet) for _ in range(6)))
             if not ConferenceRegistration.objects.filter(reference=code).exists():
                 return code
 
     def save(self, *args, **kwargs):
         if not self.reference:
-            self.reference = self.generate_reference()
+            edition = self.edition
+            self.reference = self.generate_reference(edition.year if edition else None)
         super().save(*args, **kwargs)
 
 
@@ -368,10 +444,11 @@ class Exhibitor(models.Model):
         return f"{self.name} ({self.package.get_name_display()})"
 
 
-class TicketType(models.Model):
+class TicketType(EditionScoped):
     """Registration ticket options, managed by admins."""
+    edition = edition_fk('ticket_types')
     name = models.CharField(max_length=100)
-    code = models.SlugField(max_length=50, unique=True, help_text="Short internal identifier, e.g. 'vip'")
+    code = models.SlugField(max_length=50, help_text="Short internal identifier, e.g. 'vip'")
     price = models.DecimalField(max_digits=12, decimal_places=2, default=0, help_text="Price in Naira. Use 0 for free tickets.")
     description = models.TextField(blank=True, help_text="What this ticket includes (one item per line)")
     capacity = models.PositiveIntegerField(null=True, blank=True, help_text="Maximum registrations for this ticket. Leave blank for unlimited.")
@@ -381,6 +458,7 @@ class TicketType(models.Model):
     class Meta:
         ordering = ['order', 'price']
         verbose_name = "Ticket Type"
+        constraints = [models.UniqueConstraint(fields=['edition', 'code'], name='unique_ticket_code_per_edition')]
 
     def __str__(self):
         return self.name
@@ -438,6 +516,8 @@ class Highlight(models.Model):
         ('partner_benefits', 'Why Partner With Us (Sponsorship page)'),
     ]
     section = models.CharField(max_length=20, choices=SECTION_CHOICES)
+    edition = models.ForeignKey(Edition, on_delete=models.CASCADE, null=True, blank=True, related_name='highlights',
+                                help_text="Leave blank to show this card on every edition.")
     icon = models.CharField(max_length=50, default='fa-star', help_text="Font Awesome icon name, e.g. fa-leaf, fa-truck, fa-users. Browse at fontawesome.com/icons")
     title = models.CharField(max_length=150)
     description = models.TextField(blank=True)
@@ -458,6 +538,8 @@ class GalleryAlbum(models.Model):
     title = models.CharField(max_length=200, help_text="e.g. 'TLNG Summit & Awards 2024'")
     slug = models.SlugField(max_length=220, unique=True, blank=True, help_text="Used in the web address. Filled in automatically.")
     year = models.PositiveSmallIntegerField(default=current_year, help_text="Used to group albums on the gallery page")
+    edition = models.ForeignKey(Edition, on_delete=models.SET_NULL, null=True, blank=True, related_name='albums',
+                                help_text="Optional. Albums linked to an edition appear on its archive page.")
     event_date = models.DateField(null=True, blank=True)
     location = models.CharField(max_length=200, blank=True)
     description = models.TextField(blank=True)

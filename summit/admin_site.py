@@ -6,7 +6,8 @@ from django.utils import timezone
 
 # (section title, [model labels in display order])
 SECTIONS = [
-    ('Website Content', ['summit.sitesettings', 'summit.eventcontent', 'summit.contentblock',
+    ('Summit Editions', ['summit.edition']),
+    ('Website Content', ['summit.sitesettings', 'summit.contentblock',
                          'summit.highlight', 'summit.aboutsectioncontent']),
     ('Gallery', ['summit.galleryalbum', 'summit.galleryphoto']),
     ('Registration', ['summit.conferenceregistration', 'summit.tickettype']),
@@ -42,22 +43,25 @@ class SummitAdminSite(admin.AdminSite):
         return grouped
 
     def index(self, request, extra_context=None):
-        from .models import (ConferenceRegistration, GalleryAlbum, GalleryPhoto,
-                             Nomination, SiteSettings, TicketType)
+        from .models import (ConferenceRegistration, Edition, GalleryAlbum, GalleryPhoto,
+                             Nomination, SiteSettings)
         today = timezone.now()
         week_ago = today - timezone.timedelta(days=7)
-        regs = ConferenceRegistration.objects
+        edition = Edition.get_current()
+        regs = ConferenceRegistration.objects.filter(ticket__edition=edition)
+        nominations = Nomination.objects.filter(category__edition=edition)
         extra_context = {
             **(extra_context or {}),
+            'edition': edition,
             'stats': {
                 'registrations': regs.count(),
                 'registrations_week': regs.filter(registration_date__gte=week_ago).count(),
-                'nominations': Nomination.objects.count(),
-                'nominations_pending': Nomination.objects.filter(is_reviewed=False).count(),
+                'nominations': nominations.count(),
+                'nominations_pending': nominations.filter(is_reviewed=False).count(),
                 'albums': GalleryAlbum.objects.count(),
                 'photos': GalleryPhoto.objects.count(),
             },
-            'tickets': TicketType.objects.filter(is_active=True).annotate(n=Count('registrations')),
+            'tickets': edition.ticket_types.filter(is_active=True).annotate(n=Count('registrations')),
             'recent_registrations': regs.select_related('ticket')[:5],
             'registration_open': SiteSettings.get_solo().registration_open,
         }

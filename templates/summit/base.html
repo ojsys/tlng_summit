@@ -301,6 +301,11 @@
                     <li class="nav-item">
                         <a class="nav-link{% if current == 'gallery' or current == 'gallery_album' %} active{% endif %}" href="{% url 'gallery' %}">Gallery</a>
                     </li>
+                    {% if has_past_editions %}
+                    <li class="nav-item">
+                        <a class="nav-link{% if current == 'editions' or current == 'edition_detail' %} active{% endif %}" href="{% url 'editions' %}">Past Editions</a>
+                    </li>
+                    {% endif %}
                     <li class="nav-item">
                         <a class="nav-link{% if current == 'sponsorship' %} active{% endif %}" href="{% url 'sponsorship' %}">Sponsorship</a>
                     </li>
@@ -367,6 +372,7 @@
                         <li><a href="{% url 'speakers' %}" class="text-white-50 text-decoration-none">Speakers</a></li>
                         <li><a href="{% url 'sponsorship' %}" class="text-white-50 text-decoration-none">Sponsorship</a></li>
                         <li><a href="{% url 'gallery' %}" class="text-white-50 text-decoration-none">Gallery</a></li>
+                        {% if has_past_editions %}<li><a href="{% url 'editions' %}" class="text-white-50 text-decoration-none">Past Editions</a></li>{% endif %}
                         <li><a href="{% url 'nominations' %}" class="text-white-50 text-decoration-none">Awards</a></li>
                         <li><a href="{% url 'registration' %}" class="text-white-50 text-decoration-none">Register</a></li>
                     </ul>

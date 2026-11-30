@@ -2,7 +2,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from datetime import datetime, timedelta
 from summit.models import (
-    SiteSettings, EventContent, Speaker, SponsorshipLevel, 
+    SiteSettings, Edition, Speaker, SponsorshipLevel, 
     AwardCategory, ExhibitionPackage
 )
 
@@ -29,9 +29,12 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING('Site settings already exist'))
 
         # Create Event Content
-        if not EventContent.objects.exists():
+        if not Edition.objects.exists():
             event_date = timezone.now() + timedelta(days=90)  # 3 months from now
-            event_content = EventContent.objects.create(
+            event_content = Edition.objects.create(
+                name=f"{event_date.year} Edition",
+                year=event_date.year,
+                is_current=True,
                 title="Nigeria Transport and Logistics Summit and Awards 2024",
                 subtitle="Join industry leaders, innovators, and stakeholders as we shape the future of Nigeria's transport and logistics sector.",
                 event_date=event_date,

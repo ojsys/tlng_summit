@@ -2,7 +2,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from .models import (
-    AwardCategory, ConferenceRegistration, GalleryAlbum, Nomination, TicketType,
+    ConferenceRegistration, Edition, GalleryAlbum, Nomination, TicketType,
 )
 
 MAX_UPLOAD_MB = 10
@@ -48,7 +48,7 @@ class NominationForm(HoneypotMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['category'].queryset = AwardCategory.objects.filter(is_active=True)
+        self.fields['category'].queryset = Edition.get_current().award_categories.filter(is_active=True)
         self.fields['category'].empty_label = "Select an award category"
 
     def clean_supporting_documents(self):
@@ -94,18 +94,19 @@ class ConferenceRegistrationForm(HoneypotMixin, forms.ModelForm):
             'how_did_you_hear': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. LinkedIn, a colleague, email (optional)'}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, edition=None, **kwargs):
         super().__init__(*args, **kwargs)
-        available = [t.pk for t in TicketType.objects.filter(is_active=True) if not t.is_sold_out]
+        self.edition = edition or Edition.get_current()
+        available = [t.pk for t in self.edition.ticket_types.filter(is_active=True) if not t.is_sold_out]
         self.fields['ticket'].queryset = TicketType.objects.filter(pk__in=available)
         if len(available) == 1 and not self.is_bound:
             self.initial['ticket'] = available[0]
 
     def clean_email(self):
         email = self.cleaned_data['email'].strip().lower()
-        if ConferenceRegistration.objects.filter(email__iexact=email).exists():
+        if ConferenceRegistration.objects.filter(email__iexact=email, ticket__edition=self.edition).exists():
             raise ValidationError(
-                'This email address is already registered. If you need to change your '
+                'This email address is already registered for this edition. If you need to change your '
                 'registration, please contact us.')
         return email
 

@@ -22,6 +22,11 @@
 
 {% block content %}
 <div id="content-main">
+  <div class="cms-panel cms-help" style="border-left:4px solid var(--primary)">
+    Showing figures for the current edition: <strong>{{ edition.name }}</strong>
+    ({{ edition.event_date|date:"F j, Y" }}, {{ edition.venue }}).
+    Speakers, sponsors, award categories and tickets belong to an edition, so past summits stay in the archive.
+  </div>
   <div class="cms-panel">
     <h3>Quick actions</h3>
     <div class="cms-quick">
@@ -29,7 +34,8 @@
       <a href="{% url 'admin:summit_galleryalbum_add' %}">📷 New gallery album</a>
       <a href="{% url 'admin:summit_speaker_add' %}">🎤 Add speaker</a>
       <a href="{% url 'admin:summit_sponsor_add' %}">🤝 Add sponsor</a>
-      <a href="{% url 'admin:summit_eventcontent_changelist' %}">📅 Event date & venue</a>
+      <a href="{% url 'admin:summit_edition_change' edition.pk %}">📅 {{ edition.name }}: date, venue & details</a>
+      <a href="{% url 'admin:summit_edition_changelist' %}">🗂️ All editions / start a new one</a>
       <a href="{% url 'admin:summit_sitesettings_changelist' %}">⚙️ Site settings & logos</a>
     </div>
   </div>
@@ -73,7 +79,12 @@
     <strong>Text and pictures:</strong> click <em>Edit the website live</em>, then click any highlighted text to type over it,
     or click a picture to replace it. Changes save automatically.<br>
     <strong>Lists</strong> (speakers, sponsors, topic cards, tickets, award categories): use the sections below to add, reorder or hide items.<br>
-    <strong>Gallery:</strong> create an album for each event, then drag in as many photos as you like.
+    <strong>Gallery:</strong> create an album for each event, then drag in as many photos as you like.<br>
+    <strong>New summit:</strong> open <em>All editions</em>, tick the latest edition and choose
+    <em>Start a new edition based on the selected one</em>. Its details, award categories and tickets are copied
+    into a hidden draft. Add the new speakers and sponsors (or copy returning ones with the
+    <em>Copy selected to the current edition</em> action), then choose <em>Make this the current edition</em>.
+    The previous summit moves to the public <em>Past Editions</em> archive.
   </div>
 
   {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
